@@ -83,6 +83,11 @@ class _CameraViewState extends State<CameraView> with WidgetsBindingObserver {
             : ImageFormatGroup.yuv420,
       );
       await controller.initialize();
+      try {
+  await controller.setFocusMode(FocusMode.auto);
+} catch (e) {
+  scannerLog('autofocus setup failed: $e');
+}
       if (!mounted) {
         await controller.dispose();
         return;
