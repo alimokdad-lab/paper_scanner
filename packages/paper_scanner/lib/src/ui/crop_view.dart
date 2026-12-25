@@ -1,14 +1,12 @@
+
+import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:paper_scanner_platform_interface/paper_scanner_platform_interface.dart';
 
 import '../paper_scanner_controller.dart';
 import '../paper_scanner_style.dart';
-import 'corner_crop_editor.dart';
 
-/// The post-capture review/crop stage used by the legacy
-/// [PaperScannerOptions.confirmAfterCapture] flow: the captured still with
-/// draggable corner handles seeded from the detected quad, plus "Retake"
-/// (top-left) and "Keep" (top-right) pills.
+/// Shows the automatically cropped and processed document preview.
 class CropView extends StatelessWidget {
   const CropView({
     super.key,
@@ -26,31 +24,46 @@ class CropView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final labels = style.labelsFor(context);
+
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
         final draft = controller.draft;
+
         return Stack(
           fit: StackFit.expand,
           children: [
-            if (draft == null)
-              Center(child: CircularProgressIndicator(color: style.accentColor))
-            else
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 60,
-                ),
-                child: CornerCropEditor(
-                  imagePath: draft.originalPath,
-                  quad: draft.quad ?? Quad.full(),
-                  onChanged: controller.updateDraftQuad,
-                  style: style,
-                  padding: EdgeInsets.zero,
-                ),
-              ),
+            Container(
+              color: Colors.black,
+              child: draft == null
+                  ? Center(
+                      child: CircularProgressIndicator(
+                        color: style.accentColor,
+                      ),
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 60,
+                      ),
+                      child: Image.file(
+                        File(draft.processedPath),
+                        fit: BoxFit.contain,
+                        width: double.infinity,
+                        errorBuilder: (context, error, stackTrace) {
+                          return Center(
+                            child: Text(
+                              'Unable to display processed image',
+                              style: TextStyle(
+                                color: style.onAccentColor,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+            ),
 
-            // Top pills: Retake (left) / Keep (right).
             if (style.cropActionsBuilder != null)
               style.cropActionsBuilder!(
                 context,
@@ -78,7 +91,7 @@ class CropView extends StatelessWidget {
                           context,
                           label: labels.retake,
                           primary: false,
-                          busy: false,
+                          busy: controller.busy,
                           onTap: controller.busy ? null : onRetake,
                         ),
                         _buildCropAction(
@@ -89,6 +102,41 @@ class CropView extends StatelessWidget {
                           onTap: controller.busy ? null : onKeep,
                         ),
                       ],
+                    ),
+                  ),
+                ),
+              ),
+
+            if (controller.busy)
+              Positioned.fill(
+                child: Container(
+                  color: Colors.black26,
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      color: style.accentColor,
+                    ),
+                  ),
+                ),
+              ),
+
+            if (controller.error != null)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 20,
+                child: SafeArea(
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade800,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      controller.error!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ),
@@ -107,16 +155,31 @@ class CropView extends StatelessWidget {
     required VoidCallback? onTap,
   }) {
     final builder = style.cropActionButtonBuilder;
+
     if (builder != null) {
-      return builder(context, label, onTap, primary, busy, style);
+      return builder(
+        context,
+        label,
+        onTap,
+        primary,
+        busy,
+        style,
+      );
     }
+
     return _Pill(
       key: Key(
-        primary ? 'paper_scanner_keep_button' : 'paper_scanner_retake_button',
+        primary
+            ? 'paper_scanner_keep_button'
+            : 'paper_scanner_retake_button',
       ),
       label: label,
-      background: primary ? style.accentColor : style.onAccentColor,
-      foreground: primary ? style.onAccentColor : style.accentColor,
+      background: primary
+          ? style.accentColor
+          : style.onAccentColor,
+      foreground: primary
+          ? style.onAccentColor
+          : style.accentColor,
       borderColor: primary ? const Color(0xFF979797) : null,
       busy: busy,
       textStyle: style.cropActionTextStyle,
@@ -125,7 +188,7 @@ class CropView extends StatelessWidget {
   }
 }
 
-/// A rounded pill button matching the reference design.
+/// Rounded action button.
 class _Pill extends StatelessWidget {
   const _Pill({
     super.key,
@@ -154,8 +217,14 @@ class _Pill extends StatelessWidget {
       child: Opacity(
         opacity: onTap == null ? 0.6 : 1,
         child: Container(
-          constraints: const BoxConstraints(minWidth: 73, minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
+          constraints: const BoxConstraints(
+            minWidth: 73,
+            minHeight: 44,
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 22,
+            vertical: 11,
+          ),
           decoration: BoxDecoration(
             color: background,
             borderRadius: BorderRadius.circular(35),
@@ -174,8 +243,7 @@ class _Pill extends StatelessWidget {
                 )
               : Text(
                   label,
-                  style:
-                      textStyle ??
+                  style: textStyle ??
                       TextStyle(
                         color: foreground,
                         fontSize: 15,
