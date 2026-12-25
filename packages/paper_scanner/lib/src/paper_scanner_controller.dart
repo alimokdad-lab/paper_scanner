@@ -111,6 +111,7 @@ class PaperScannerController extends ChangeNotifier {
   // --- capture / crop / keep ---------------------------------------------
 
   /// Detects, crops and enhances the captured image before showing preview.
+  /// If automatic processing fails, the original photo is preserved.
   Future<void> onCaptured(String path) async {
     _liveQuad = null;
     _error = null;
@@ -120,16 +121,16 @@ class PaperScannerController extends ChangeNotifier {
       quad: Quad.full(),
     );
 
+    draft.filter = _sessionFilter;
     _draft = draft;
+
     _setBusy(true);
 
     try {
       final detected = await _platform.detectInImage(path);
 
       if (detected == null) {
-        throw Exception(
-          'Could not detect document edges. Please retake the photo.',
-        );
+        throw Exception('Document edges were not detected.');
       }
 
       draft.quad = detected.quad;
@@ -138,8 +139,6 @@ class PaperScannerController extends ChangeNotifier {
         draft.originalPath,
         draft.quad!.clamped,
       );
-
-      draft.filter = _sessionFilter;
 
       draft.filteredPath = _sessionFilter == ScanFilter.original
           ? null
@@ -155,10 +154,19 @@ class PaperScannerController extends ChangeNotifier {
         _setStage(ScanStage.camera);
       }
     } catch (e) {
-      _error = '$e';
       scannerLog('onCaptured failed: $e');
-      _draft = null;
-      _setStage(ScanStage.camera);
+
+      // Keep the captured image instead of discarding it.
+      _error =
+          'تعذّر تجهيز الصورة تلقائياً. الصورة الأصلية محفوظة، '
+          'يمكنك تأكيدها أو إعادة التصوير.';
+
+      if (options.confirmAfterCapture) {
+        _setStage(ScanStage.crop);
+      } else {
+        _commitDraft();
+        _setStage(ScanStage.camera);
+      }
     } finally {
       _setBusy(false);
     }
@@ -168,6 +176,7 @@ class PaperScannerController extends ChangeNotifier {
   void updateDraftQuad(Quad quad) {
     final draft = _draft;
     if (draft == null) return;
+
     draft.quad = quad;
 
     // A changed quad invalidates the previous crop and filter.
@@ -177,38 +186,15 @@ class PaperScannerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Keeps the already processed preview, without cropping it a second time.
+  /// Keeps the processed image, or the original if processing failed.
   Future<void> keepDraft() async {
     final draft = _draft;
     if (draft == null || _busy) return;
 
     _error = null;
 
-    if (draft.croppedPath == null) {
-      _setBusy(true);
-      try {
-        draft.croppedPath = await _platform.cropPerspective(
-          draft.originalPath,
-          (draft.quad ?? Quad.full()).clamped,
-        );
-
-        draft.filter = _sessionFilter;
-
-        draft.filteredPath = _sessionFilter == ScanFilter.original
-            ? null
-            : await _platform.applyFilter(
-                draft.croppedPath!,
-                _sessionFilter,
-              );
-      } catch (e) {
-        _error = '$e';
-        scannerLog('keepDraft failed: $e');
-        return;
-      } finally {
-        _setBusy(false);
-      }
-    }
-
+    // If automatic cropping failed, keep the original photo.
+    // Do not retry the same failed operation.
     _commitDraft();
     _setStage(ScanStage.camera);
   }
@@ -222,6 +208,7 @@ class PaperScannerController extends ChangeNotifier {
   void _commitDraft() {
     final draft = _draft;
     if (draft == null) return;
+
     _pages.add(draft);
     _draft = null;
   }
@@ -234,6 +221,7 @@ class PaperScannerController extends ChangeNotifier {
   Future<void> recropPage(int index, Quad quad) async {
     final page = _pageAt(index);
     if (page == null) return;
+
     page.quad = quad;
 
     await _rebuildPage(
@@ -247,6 +235,7 @@ class PaperScannerController extends ChangeNotifier {
   Future<void> setPageFilter(int index, ScanFilter filter) async {
     final page = _pageAt(index);
     if (page == null || page.filter == filter) return;
+
     page.filter = filter;
 
     await _rebuildPage(
