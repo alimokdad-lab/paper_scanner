@@ -39,7 +39,7 @@ class CropView extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 96,
+                  vertical: 60,
                 ),
                 child: CornerCropEditor(
                   imagePath: draft.originalPath,
